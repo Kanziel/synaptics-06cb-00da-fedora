@@ -1,0 +1,67 @@
+diff --git a/libfprint-tod/src/open.c b/libfprint-tod/src/open.c
+index 7597d96..278ea8b 100644
+--- a/libfprint-tod/src/open.c
++++ b/libfprint-tod/src/open.c
+@@ -435,6 +435,17 @@ void close_device(FpiDeviceTudor *tdev, bool orphan_host, GAsyncReadyCallback ca
+ }
+ 
+ 
++//fp_context_enumerate() ignores devices whose probe ends in G_IO_ERROR_CANCELLED without
++//counting them as done, so it would wait forever. We get that error when the host process
++//dies while probing (host_died_signal_cb cancels the IPC), so report it as a plain failure.
++static void probe_fail(FpiDeviceTudor *tdev, GError *error) {
++    if(g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
++        g_error_free(error);
++        error = fpi_device_error_new_msg(FP_DEVICE_ERROR_GENERAL, "Tudor host process died while probing");
++    }
++    fpi_device_probe_complete(FP_DEVICE(tdev), NULL, NULL, error);
++}
++
+ static void probe_recv_cb(GObject *src_obj, GAsyncResult *res, gpointer user_data) {
+     GTask *task = G_TASK(res);
+     FpiDeviceTudor *tdev = FPI_DEVICE_TUDOR(src_obj);
+@@ -443,7 +454,7 @@ static void probe_recv_cb(GObject *src_obj, GAsyncResult *res, gpointer user_dat
+     GError *error = NULL;
+     IPCMessageBuf *msg = g_task_propagate_pointer(task, &error);
+     if(!msg) {
+-        fpi_device_probe_complete(FP_DEVICE(tdev), NULL, NULL, error);
++        probe_fail(tdev, error);
+         return;
+     }
+ 
+@@ -451,7 +462,7 @@ static void probe_recv_cb(GObject *src_obj, GAsyncResult *res, gpointer user_dat
+     switch(msg->type) {
+         case IPC_MSG_RESP_PROBE: {
+             if(!check_ipc_msg_size(msg, sizeof(msg->resp_probe), &error)) {
+-                fpi_device_probe_complete(FP_DEVICE(tdev), NULL, NULL, error);
++                probe_fail(tdev, error);
+                 break;
+             }
+ 
+@@ -460,7 +471,7 @@ static void probe_recv_cb(GObject *src_obj, GAsyncResult *res, gpointer user_dat
+             fpi_device_probe_complete(FP_DEVICE(tdev), msg->resp_probe.sensor_name, NULL, NULL);
+         } break;
+         default: {
+-            fpi_device_probe_complete(FP_DEVICE(tdev), NULL, NULL,  fpi_device_error_new_msg(FP_DEVICE_ERROR_PROTO, "Unexpected message in probe sequence: 0x%x", msg->type));
++            probe_fail(tdev, fpi_device_error_new_msg(FP_DEVICE_ERROR_PROTO, "Unexpected message in probe sequence: 0x%x", msg->type));
+         } break;
+     }
+ 
+@@ -475,7 +486,7 @@ static void probe_open_cb(GObject *src_obj, GAsyncResult *res, gpointer user_dat
+     GError *error = NULL;
+     g_task_propagate_int(task, &error);
+     if(error) {
+-        fpi_device_probe_complete(FP_DEVICE(tdev), NULL, NULL, error);
++        probe_fail(tdev, error);
+         return;
+     }
+ 
+@@ -483,7 +494,7 @@ static void probe_open_cb(GObject *src_obj, GAsyncResult *res, gpointer user_dat
+     tdev->send_msg->size = sizeof(enum ipc_msg_type);
+     tdev->send_msg->type = IPC_MSG_PROBE;
+     if(!send_ipc_msg(tdev, tdev->send_msg, &error)) {
+-        fpi_device_probe_complete(FP_DEVICE(tdev), NULL, NULL, error);
++        probe_fail(tdev, error);
+         return;
+     }
+     recv_ipc_msg(tdev, probe_recv_cb, NULL);

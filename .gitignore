@@ -1,0 +1,15 @@
+# Allow-list: everything is ignored unless named here. This keeps Lenovo's
+# installer and the built RPMs (which contain it) out of the repository.
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/build.sh
+!/fetch-sources.sh
+!/container/
+!/SPECS/
+!/SOURCES/
+/SOURCES/*
+!/SOURCES/*.patch
+!/SOURCES/synatudor.te
+!/SOURCES/50-synatudor.conf
